@@ -3,6 +3,7 @@ import type { Command, Cup, State } from '../core/model.js';
 import { manager, station } from '../core/access.js';
 import { check, found, id, ids, number, only, string, unused, version } from '../core/validate.js';
 import { planFor } from './catalogue.js';
+import { annotateTransferReceipt } from '../inspection/inspection.js';
 
 export function registerCups(state: State, cmd: Command) {
   manager(cmd.actor);
@@ -27,6 +28,8 @@ export function availableCup(state: State, cupId: string, stationId: string) {
   const cup=found(state.cups,cupId,'杯具');
   check(cup.stationId===stationId && !cup.transferId && cup.status==='clean',
     'cup_unavailable','发放需要在本站、干净且未调拨的杯具');
+  check((cup.inspectionHolds??[]).length===0,
+    'cup_inspection_hold','杯具处于抽检明确范围的暂停发放中，须凭覆盖证据经主管恢复');
   return cup;
 }
 
@@ -84,6 +87,8 @@ export function receiveTransfer(state: State, cmd: Command) {
     cup.stationId=transfer.target;
     delete cup.transferId;
     cup.revision+=1;
+    // 已装车的受影响杯如实签收；抽检暂停关联仍然保留，不会直接进入可用库存
+    annotateTransferReceipt(state,cup,transfer.id,transfer.target,cmd.at,cmd.actor.id);
   }
   transfer.status='received';
   transfer.completedAt=cmd.at;

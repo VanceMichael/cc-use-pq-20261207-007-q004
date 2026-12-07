@@ -44,6 +44,8 @@ export interface Cup {
   loanId?: string;
   transferId?: string;
   batchId?: string;
+  /** 仍对该杯生效的抽检单编号；非空时暂停发放，直到对应单件凭证据恢复 */
+  inspectionHolds?: string[];
 }
 export interface Loan {
   id: string;
@@ -90,7 +92,13 @@ export interface WashBatch {
   startedAt: number;
   finishedAt?: number;
   status: 'washing' | 'complete';
-  outcomes: Array<{ cupId: string; result: 'clean' | 'quarantine'; reason?: string }>;
+  outcomes: Array<{
+    cupId: string;
+    result: 'clean' | 'quarantine';
+    reason?: string;
+    /** 本条洗消记录实际覆盖的清洗条件（如温度、洗涤剂、时长） */
+    checks?: string[];
+  }>;
   revision: number;
 }
 export interface Incident {
@@ -104,6 +112,78 @@ export interface Incident {
   resolvedAt?: number;
   outcome?: 'repair' | 'retire';
   revision: number;
+}
+/** 抽检关注的清洗条件以规范化文本代码表示，覆盖判定按单件取并集 */
+export interface InspectionEvidence {
+  kind: 'suspect-wash' | 'wash' | 'recheck';
+  refId: string;
+  at: number;
+  stationId?: string;
+  conditions: string[];
+  result?: string;
+}
+export interface InspectionReceipt {
+  at: number;
+  stationId: string;
+  kind: 'transfer' | 'registered';
+  transferId?: string;
+  actor?: string;
+  note?: string;
+}
+export interface InspectionRecheck {
+  id: string;
+  at: number;
+  stationId: string;
+  actor: string;
+  result: 'pass' | 'fail';
+  conditions: string[];
+  note?: string;
+}
+export type InspectionEventType =
+  | 'submitted' | 'receipt' | 'recheck' | 'released' | 'retired' | 'isolation';
+export interface InspectionEvent {
+  at: number;
+  type: InspectionEventType;
+  ref?: string;
+  detail?: string;
+  actor?: string;
+}
+export type InspectionItemState = 'held' | 'released' | 'retired';
+export interface InspectionItem {
+  cupId: string;
+  state: InspectionItemState;
+  /** 抽检结论关注的清洗条件快照 */
+  conditions: string[];
+  reason: string;
+  createdAt: number;
+  /** 被质疑的原洗消批（停用证据） */
+  suspectBatchId: string;
+  suspectFinishedAt?: number;
+  /** 受影响杯实际接收登记（调拨签收或追回接收） */
+  receipt?: InspectionReceipt;
+  /** 就地复检记录 */
+  rechecks: InspectionRecheck[];
+  events: InspectionEvent[];
+  /** 正常归还触发的隔离异常单 */
+  isolationIncidentId?: string;
+  releasedAt?: number;
+  clearance?: { at: number; actor: string; evidence: InspectionEvidence[] };
+  retiredAt?: number;
+}
+export interface Inspection {
+  id: string;
+  marketId: string;
+  /** 被发现记录有误的洗消批，是本次抽检的证据来源与范围锚点 */
+  batchId: string;
+  stationId: string;
+  conditions: string[];
+  reason: string;
+  actor: string;
+  status: 'open' | 'closed';
+  createdAt: number;
+  closedAt?: number;
+  revision: number;
+  items: InspectionItem[];
 }
 export interface Closing {
   id: string;
@@ -129,6 +209,7 @@ export interface State {
   transfers: Record<string,Transfer>;
   washes: Record<string,WashBatch>;
   incidents: Record<string,Incident>;
+  inspections: Record<string,Inspection>;
   closings: Record<string,Closing>;
   products: Record<string,Product>;
   lots: Record<string,Lot>;
@@ -149,6 +230,7 @@ export function empty(): State {
     transfers: {},
     washes: {},
     incidents: {},
+    inspections: {},
     closings: {},
     products: {},
     lots: {},

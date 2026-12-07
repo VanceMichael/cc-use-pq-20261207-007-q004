@@ -15,6 +15,9 @@ import { overdueDesk,washDesk } from '../fulfillment/queue.js';
 import { closingPreview,marketCash } from '../finance/closing.js';
 import { reconcile } from '../finance/reconcile.js';
 import { flows } from '../finance/flow.js';
+import {
+  inspectionDesk,marketInspectionList,cupInspectionView,stationInspectionDesk
+} from '../inspection/inspection.js';
 
 interface Dependencies {
   service: Service;
@@ -83,6 +86,17 @@ function query(service:Service,user:Actor,url:URL):unknown {
     queryArgs(args,['after','limit']);
     return service.store.journal(minute(args,'after',0),number(minute(args,'limit',50,200),'limit',1,200));
   }
+  if(url.pathname==='/v1/inspections') {
+    manager(user);
+    queryArgs(args,['marketId']);
+    return marketInspectionList(service.store.snapshot(),user,id(args.get('marketId')??'','市集编号'));
+  }
+  const inspectionPath=/^\/v1\/inspections\/([a-z][a-z0-9_-]{0,63})$/.exec(url.pathname);
+  if(inspectionPath) {
+    manager(user);
+    queryArgs(args,[]);
+    return inspectionDesk(service.store.snapshot(),user,inspectionPath[1]);
+  }
   const pieces=url.pathname.split('/');
   check(pieces.length===5 && pieces[1]==='v1','not_found','未知查询入口',404);
   const [, , group,key,action]=pieces;
@@ -119,12 +133,23 @@ function query(service:Service,user:Actor,url:URL):unknown {
     case 'cups/timeline':
       queryArgs(args,['from','until']);
       return cupTimeline(state,user,objectId,minute(args,'from'),minute(args,'until'));
+    case 'cups/inspection':
+    case 'cups/inspections':
+      queryArgs(args,[]);
+      return cupInspectionView(state,user,objectId);
     case 'lots/timeline':
       queryArgs(args,[]);
       return lotTimeline(state,user,objectId);
     case 'stations/inventory':
       queryArgs(args,[]);
       return stationInventory(state,user,objectId);
+    case 'stations/inspections':
+    case 'stations/inspection':
+      queryArgs(args,[]);
+      return stationInspectionDesk(state,user,objectId);
+    case 'inspections/items':
+      queryArgs(args,[]);
+      return inspectionDesk(state,user,objectId);
     case 'stations/transfers': {
       queryArgs(args,['pending']);
       const pending=args.get('pending');
@@ -140,6 +165,9 @@ function query(service:Service,user:Actor,url:URL):unknown {
     case 'markets/overview':
       queryArgs(args,[]);
       return marketOverview(state,user,objectId);
+    case 'markets/inspections':
+      queryArgs(args,[]);
+      return marketInspectionList(state,user,objectId);
     case 'markets/cash':
       queryArgs(args,[]);
       return marketCash(state,user,objectId);

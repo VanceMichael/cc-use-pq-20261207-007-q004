@@ -5,6 +5,8 @@ import { check, found, id, only, string, unused, version } from '../core/validat
 import { planFor } from '../market/catalogue.js';
 import { advance, availableCup } from '../market/stock.js';
 import { post } from '../finance/ledger.js';
+import { reportIncident } from '../fulfillment/washing.js';
+import { markCupRetiredFromInspections, recordCupIsolation } from '../inspection/inspection.js';
 
 export function issueCup(state: State, cmd: Command) {
   const data=cmd.data;
@@ -57,7 +59,17 @@ export function returnCup(state: State, cmd: Command) {
   loan.revision+=1;
   delete cup.loanId;
   cup.stationId=at.id;
-  advance(cup,'dirty');
+  if ((cup.inspectionHolds??[]).length>0) {
+    // 抽检范围内的在借杯：原借用与顾客退押凭证已按事实结清，归还实物先隔离，
+    // 不进入普通脏杯待洗流程，等待复检或下一轮具备条件覆盖的洗消
+    const incidentId='insp-return-'+cmd.id+'-'+cup.id;
+    const holdIds=(cup.inspectionHolds??[]).join('、');
+    reportIncident(state,cup.id,at.id,incidentId,
+      '抽检范围杯具正常归还，先行隔离（抽检单 '+holdIds+'）',cmd.at);
+    recordCupIsolation(state,cup.id,incidentId,cmd.at);
+  } else {
+    advance(cup,'dirty');
+  }
   return result(loan.id,{loan,cup,payment});
 }
 
@@ -73,5 +85,7 @@ export function forfeitLoan(state: State, cmd: Command) {
   loan.revision+=1;
   delete cup.loanId;
   advance(cup,'retired');
+  markCupRetiredFromInspections(state,cup.id,cmd.at,
+    '借用 ' + loan.id + ' 逾期主管结清，押金没收，杯具报废');
   return result(loan.id,{loan,cup,payment,reason});
 }

@@ -1,6 +1,7 @@
 import type { Actor, State } from '../core/model.js';
 import { manager, station } from '../core/access.js';
 import { found, check } from '../core/validate.js';
+import { adjudicateItem } from '../inspection/inspection.js';
 
 export function washDesk(state: State, user: Actor, stationId: string) {
   const at=station(state,user,stationId,'wash');
@@ -21,7 +22,16 @@ export function washDesk(state: State, user: Actor, stationId: string) {
     incoming:incoming.map(row=>({transferId:row.id,source:row.source,count:row.items.length})),
     washing:washing.map(row=>({batchId:row.id,count:row.items.length,earliestFinish:row.startedAt+5,
       mayFinish:state.clock>=row.startedAt+5})),
-    incidents:Object.values(state.incidents).filter(row=>row.stationId===at.id && row.state==='open')
+    incidents:Object.values(state.incidents).filter(row=>row.stationId===at.id && row.state==='open'),
+    inspectionTasks:Object.values(state.inspections).flatMap(insp=>
+      insp.items
+        .filter(item=>item.state==='held' && state.cups[item.cupId]?.stationId===at.id)
+        .map(item=>{
+          const verdict=adjudicateItem(state,insp,item);
+          return {inspectionId:insp.id,batchId:insp.batchId,cupId:item.cupId,
+            category:verdict.category,missing:verdict.missing,covered:verdict.covered,
+            recheckable:verdict.recheckable,releaseable:verdict.releaseable};
+        }))
   };
 }
 

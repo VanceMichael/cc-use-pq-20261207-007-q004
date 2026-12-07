@@ -5,7 +5,8 @@ import { found,check } from '../core/validate.js';
 interface Event {
   at: number;
   kind: 'loan'|'return'|'forfeit'|'dispatch'|'receive'|'recall'|'wash-start'|
-    'wash-finish'|'isolation'|'resolution';
+    'wash-finish'|'isolation'|'resolution'|'inspection-hold'|'inspection-receipt'|
+    'inspection-recheck'|'inspection-release'|'inspection-isolate';
   reference: string;
   station: string;
   detail?: string;
@@ -35,8 +36,11 @@ export function cupTimeline(state:State,who:Actor,cupId:string,from:number,until
     entries.push({at:wash.startedAt,kind:'wash-start',reference:wash.id,station:wash.stationId});
     if(wash.finishedAt!==undefined) {
       const outcome=wash.outcomes.find(row=>row.cupId===cupId);
+      const detail=[outcome?.result,
+        outcome?.checks?.length?('覆盖条件:'+outcome.checks.join('|')):undefined]
+        .filter(Boolean).join(' ');
       entries.push({at:wash.finishedAt,kind:'wash-finish',reference:wash.id,station:wash.stationId,
-        detail:outcome?.result});
+        detail:detail||undefined});
     }
   }
   for(const incident of Object.values(state.incidents).filter(row=>row.cupId===cupId)) {
@@ -45,6 +49,23 @@ export function cupTimeline(state:State,who:Actor,cupId:string,from:number,until
     if(incident.resolvedAt!==undefined) {
       entries.push({at:incident.resolvedAt,kind:'resolution',reference:incident.id,station:incident.stationId,
         detail:incident.outcome});
+    }
+  }
+  for(const inspection of Object.values(state.inspections ?? {})) {
+    const item=inspection.items.find(row=>row.cupId===cupId);
+    if(!item) continue;
+    entries.push({at:inspection.createdAt,kind:'inspection-hold',reference:inspection.id,
+      station:inspection.stationId,detail:'停用依据 洗消批 '+inspection.batchId+
+        '；关注条件 '+inspection.conditions.join('、')+'；'+inspection.reason});
+    for(const event of item.events) {
+      if(event.type==='submitted') continue;
+      const kind=event.type==='receipt'?'inspection-receipt'
+        :event.type==='recheck'?'inspection-recheck'
+        :event.type==='released'?'inspection-release'
+        :event.type==='isolation'?'inspection-isolate'
+        :'inspection-hold';
+      entries.push({at:event.at,kind,reference:event.ref??inspection.id,
+        station:event.type==='recheck'?cup.stationId:inspection.stationId,detail:event.detail});
     }
   }
   return {cup,from,until,entries:entries.filter(row=>row.at>=from&&row.at<until)

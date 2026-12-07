@@ -5,13 +5,14 @@ import { depositPosition } from '../finance/ledger.js';
 import { planFor } from './catalogue.js';
 
 function bucket() {
-  return {clean:0,issued:0,dirty:0,washing:0,quarantine:0,retired:0,inTransit:0,available:0};
+  return {clean:0,issued:0,dirty:0,washing:0,quarantine:0,retired:0,inTransit:0,available:0,inspectionHeld:0};
 }
 
 function add(count: ReturnType<typeof bucket>, cup: Cup) {
   count[cup.status]+=1;
   if (cup.transferId) count.inTransit+=1;
-  if (cup.status==='clean' && !cup.transferId) count.available+=1;
+  if ((cup.inspectionHolds??[]).length>0) count.inspectionHeld+=1;
+  if (cup.status==='clean' && !cup.transferId && !(cup.inspectionHolds??[]).length) count.available+=1;
 }
 
 export function stationInventory(state: State, who: Actor, stationId: string) {
@@ -55,10 +56,15 @@ export function marketOverview(state: State, who: Actor, marketId: string) {
   const open=Object.values(state.loans).filter(x=>x.marketId===marketId && x.status==='open');
   const late=open.filter(x=>x.dueAt<state.clock);
   const deposits=depositPosition(state,marketId);
+  const inspections=Object.values(state.inspections).filter(x=>x.marketId===marketId);
+  const openInspections=inspections.filter(x=>x.status==='open');
+  const inspectionHeldCups=new Set(openInspections.flatMap(x=>x.items.filter(i=>i.state==='held').map(i=>i.cupId)));
   return {market,totals,inventory,openLoans:open.length,lateLoans:late.map(x=>x.id),deposits,
     pendingTransfers:Object.values(state.transfers).filter(x=>x.marketId===marketId && x.status==='pending').length,
     washing:Object.values(state.washes).filter(x=>x.marketId===marketId && x.status==='washing').length,
-    incidents:Object.values(state.incidents).filter(x=>x.marketId===marketId && x.state==='open').length};
+    incidents:Object.values(state.incidents).filter(x=>x.marketId===marketId && x.state==='open').length,
+    inspections:openInspections.length,inspectionHeldCups:inspectionHeldCups.size,
+    inspectionCases:inspections.length};
 }
 
 export function loanStatus(state: State, who: Actor, loanId: string, customerRef: string) {

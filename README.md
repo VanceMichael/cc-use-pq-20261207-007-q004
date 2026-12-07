@@ -30,9 +30,14 @@
 | `return-cup` | `loanId, revision, cupId, stationId, customerRef, refundId, refundRef` |
 | `forfeit-loan` | `loanId, revision, paymentId, reference, reason` |
 | `start-wash` | `batchId, stationId, cupIds` |
-| `finish-wash` | `batchId, revision, outcomes`，每项含 `cupId`、`result`，隔离时附 `reason` |
+| `finish-wash` | `batchId, revision, outcomes`，每项含 `cupId`、`result`，隔离时附 `reason`；可附 `checks` 字符串数组记录本批实际覆盖的清洗条件 |
 | `isolate-cup` | `incidentId, cupId, revision, reason` |
 | `resolve-incident` | `incidentId, revision, outcome`，选择 `repair` 或 `retire` |
+| `submit-inspection` | `inspectionId, batchId, conditions, cupIds, reason`，主管提交抽检结论；`batchId` 是被发现记录有误的洗消批，`conditions` 是抽检关注的清洗条件，`cupIds` 是明确受影响范围且必须属于该批 |
+| `receive-inspection` | `inspectionId, stationId, cupIds`，登记追回受影响杯的实际接收；已装车在途杯仍走 `receive-transfer`，签收时自动回写抽检接收事实 |
+| `register-recheck` | `inspectionId, results`，每项含 `cupId, result`（`pass`/`fail`）、`conditions`（本次复检覆盖的条件）；也接受 `cupIds + conditions + result` 简写 |
+| `release-inspection` | `inspectionId, cupIds`，主管按单杯累计证据（被质疑批之后的独立洗消 `checks` 与通过的复检）核对全部关注条件，齐备才恢复该杯资格；任一缺项整单拒绝 |
+| `close-inspection` | `inspectionId, revision`，所有单件均已恢复或报废后闭合 |
 | `add-product` | `productId, stationId, name, cents, cupKind`，无配套杯时用 `null` |
 | `set-product` | `productId, revision, cents, active` |
 | `receive-lot` | `lotId, productId, quantity, expiresAt` |
@@ -48,6 +53,8 @@
 
 归还时核对顾客凭证和杯号，退款归现场办理站。逾期由主管凭依据结清，押金没收计入责任完结但不重复记现金。杯具归还后需完成调拨、洗消和实物验收才回到可售库存。通过洗消却达到循环上限的杯具也进入隔离。
 
+合格杯发出后发现洗消记录有误时，主管用 `submit-inspection` 引用原洗消批并列出明确范围与关注条件：范围内每只杯挂上抽检暂停，`issue-cup`/随单出杯都会被拒绝，库存的 `available` 不含暂停杯。同一个洗消批只影响列明的受影响杯，其他站点正在洗的杯照常办理。已装车的杯仍用 `receive-transfer` 按原清单如实签收，签收后暂停关联保留，不会进入可用库存；在借杯不改动原借用和押金退款凭证，正常 `return-cup` 退款后自动建隔离异常单并把杯置为 `quarantine`。每只杯的放行依据按单件累计：被质疑批之后的独立洗消记录若在 outcome 带 `checks` 且覆盖全部关注条件，或 `register-recheck` 登记了覆盖条件，查询会把该件判为 `evidence-ready`；只补无关检查的仍为 `recheck-here`（杯在洗消/归还站可就地复检）或 `recover`（在经营站、在途或在借，需追回、签收或等归还）。`release-inspection` 只对证据齐备的指定杯逐件解除暂停，证据不足整笔回滚，不按整个调拨或旧批状态代替单件判断；杯报废或借用没收时对应单件终结，全部终结后抽检单自动闭合，未闭合的抽检单会挡住闭场。
+
 押金按实际收退站结账，商品款按经营方结算。签发前确认流水清单和区间。计算佣金时按结算区间内商品款净额取整，退款可以形成负数。查询时间窗口使用左闭右开。
 
 ## 查询
@@ -61,5 +68,6 @@
 - `/v1/markets/{id}/overview`、`/handover`、`/overdue`、`/cash`、`/check-sales`、`/reconcile` 查看主管工作台。
 - 同一市集下的 `/sales?from=0&until=120` 和 `/flows?from=0&until=120&width=30` 可按期间统计。
 - `/v1/cups/{id}/timeline?from=0&until=120`、`/v1/lots/{id}/timeline` 及 `/v1/journal?after=0&limit=50` 提供原实物路径、交易和办理记录。
+- `/v1/inspections/{id}` 查看抽检单与逐件判定（覆盖/缺失条件、证据链、接收与复检记录、处置分类）；`/v1/inspections?marketId={id}`、`/v1/markets/{id}/inspections` 列市集抽检单，`/v1/cups/{id}/inspection` 回读单杯全部抽检停用与恢复依据，`/v1/stations/{id}/inspections` 列本站待复检任务。杯具 timeline 同时包含 `inspection-hold`、`inspection-receipt`、`inspection-recheck`、`inspection-release`、`inspection-isolate` 事件，原洗消、借用与退款凭证保持当时事实。
 
 服务层将业务处理放在同一写事务中。商品目录、库存、销售、履约和收退签账各自对业务状态拥有独立的判断。

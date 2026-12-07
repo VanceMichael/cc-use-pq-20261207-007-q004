@@ -4,6 +4,7 @@ import { manager, station } from '../core/access.js';
 import { check, choice, found, id, ids, object, only, string, unused, version } from '../core/validate.js';
 import { planFor } from '../market/catalogue.js';
 import { advance } from '../market/stock.js';
+import { conditionList } from '../inspection/inspection.js';
 
 export function reportIncident(state: State, cupId: string, stationId: string, incidentId: string,
   reason: string, at: number) {
@@ -55,11 +56,13 @@ export function finishWash(state: State, cmd: Command) {
     'incomplete_wash','每件杯具都需登记结果');
   const outcomes=data.outcomes.map((raw)=>{
     const row=object(raw);
-    only(row,['cupId','result','reason']);
+    only(row,['cupId','result','reason','checks','conditions']);
     const outcome=choice(row.result,'检测结果',['clean','quarantine']);
+    const checks=conditionList(row.checks??row.conditions,'洗消覆盖条件');
     return {
       cupId:id(row.cupId,'杯具'),result:outcome,
-      reason:outcome==='quarantine'?string(row.reason,'隔离原因'):undefined
+      reason:outcome==='quarantine'?string(row.reason,'隔离原因'):undefined,
+      ...(checks.length?{checks}:{})
     };
   });
   check(new Set(outcomes.map(x=>x.cupId)).size===batch.items.length &&

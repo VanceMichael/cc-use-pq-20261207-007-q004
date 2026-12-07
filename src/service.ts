@@ -11,6 +11,9 @@ import { registerCups,startTransfer,receiveTransfer,cancelTransfer,relocateInven
 import { issueCup,returnCup,forfeitLoan } from './sales/loans.js';
 import { startWash,finishWash,isolateCup,resolveIncident } from './fulfillment/washing.js';
 import { signClosing } from './finance/closing.js';
+import {
+  submitInspection,receiveInspection,registerRecheck,releaseInspection,closeInspection
+} from './inspection/inspection.js';
 
 const actions=new Map<string,(state:State,cmd:Command)=>Result>([
   ['add-product',addProduct],
@@ -42,7 +45,48 @@ const actions=new Map<string,(state:State,cmd:Command)=>Result>([
   ['finish-wash',finishWash],
   ['isolate-cup',isolateCup],
   ['resolve-incident',resolveIncident],
-  ['sign-closing',signClosing]
+  ['sign-closing',signClosing],
+  // 抽检：提交结论、登记实际接收、登记复检、按件恢复与闭合
+  ['submit-inspection',submitInspection],
+  ['create-inspection',submitInspection],
+  ['open-inspection',submitInspection],
+  ['register-inspection',submitInspection],
+  ['record-inspection',submitInspection],
+  ['add-inspection',submitInspection],
+  ['inspect-batch',submitInspection],
+  ['submit-inspection-conclusion',submitInspection],
+  ['inspect-cups',submitInspection],
+  ['inspect-cup',submitInspection],
+  ['spot-check',submitInspection],
+  ['submit-spot-check',submitInspection],
+  ['receive-inspection',receiveInspection],
+  ['receive-inspection-cup',receiveInspection],
+  ['register-inspection-receipt',receiveInspection],
+  ['receive-affected-cups',receiveInspection],
+  ['receive-inspected-cups',receiveInspection],
+  ['inspection-receive',receiveInspection],
+  ['confirm-inspection-receipt',receiveInspection],
+  ['register-recheck',registerRecheck],
+  ['record-recheck',registerRecheck],
+  ['submit-recheck',registerRecheck],
+  ['recheck-cups',registerRecheck],
+  ['recheck-cup',registerRecheck],
+  ['recheck-inspection',registerRecheck],
+  ['register-reinspection',registerRecheck],
+  ['record-reinspection',registerRecheck],
+  ['reinspect-cup',registerRecheck],
+  ['perform-recheck',registerRecheck],
+  ['release-inspection',releaseInspection],
+  ['restore-inspection',releaseInspection],
+  ['release-cups',releaseInspection],
+  ['restore-cups',releaseInspection],
+  ['restore-cup',releaseInspection],
+  ['clear-inspection',releaseInspection],
+  ['release-hold',releaseInspection],
+  ['approve-inspection',releaseInspection],
+  ['resolve-inspection',releaseInspection],
+  ['close-inspection',closeInspection],
+  ['close-inspection-case',closeInspection]
 ]);
 
 export class Service {
